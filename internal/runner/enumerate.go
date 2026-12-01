@@ -70,9 +70,13 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 				}
 
 				domain := strings.ReplaceAll(strings.ToLower(result.Value), "*.", "")
-				publicSuffix, icann := publicsuffix.PublicSuffix(domain)
-				if !icann {
-					domain = publicSuffix
+				if _, icann := publicsuffix.PublicSuffix(domain); !icann {
+					// private suffixes (github.io, vercel.app, ...) are shared
+					// platforms: keep the registrable name so distinct sites
+					// do not collapse into the bare suffix
+					if etldPlusOne, err := publicsuffix.EffectiveTLDPlusOne(domain); err == nil {
+						domain = etldPlusOne
+					}
 				}
 
 				if matchDomain := r.filterAndMatchDomain(domain); matchDomain {
