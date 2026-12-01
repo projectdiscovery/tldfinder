@@ -137,12 +137,11 @@ func (s *Session) HTTPRequest(ctx context.Context, method, requestURL, cookies s
 // DiscardHTTPResponse discards the response content by demand
 func (s *Session) DiscardHTTPResponse(response *http.Response) {
 	if response != nil {
-		_, err := io.Copy(io.Discard, response.Body)
-		if err != nil {
+		// always close the body, even when draining it fails
+		defer func() { _ = response.Body.Close() }()
+		if _, err := io.Copy(io.Discard, response.Body); err != nil {
 			gologger.Warning().Msgf("Could not discard response body: %s\n", err)
-			return
 		}
-		_ = response.Body.Close()
 	}
 }
 
@@ -162,8 +161,11 @@ func httpRequestWrapper(client *http.Client, request *http.Request) (*http.Respo
 		requestURL, _ := url.QueryUnescape(request.URL.String())
 
 		gologger.Debug().MsgFunc(func() string {
+			// reading the body drains it, so hand the caller a fresh copy
 			buffer := new(bytes.Buffer)
 			_, _ = buffer.ReadFrom(response.Body)
+			_ = response.Body.Close()
+			response.Body = io.NopCloser(bytes.NewReader(buffer.Bytes()))
 			return fmt.Sprintf("Response for failed request against %s:\n%s", requestURL, buffer.String())
 		})
 		return response, fmt.Errorf("unexpected status code %d received from %s", response.StatusCode, requestURL)
