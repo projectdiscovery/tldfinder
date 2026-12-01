@@ -18,7 +18,9 @@ import (
 	contextutil "github.com/projectdiscovery/utils/context"
 )
 
-var extractor *regexp.Regexp
+func newExtractor(query string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)[a-zA-Z0-9\*_.-]+\.` + regexp.QuoteMeta(query))
+}
 
 type Source struct {
 	timeTaken time.Duration
@@ -37,19 +39,19 @@ func (s *Source) Run(ctx context.Context, query string, sess *session.Session) <
 			close(results)
 		}(time.Now())
 
-		extractor, _ = regexp.Compile(`(?i)[a-zA-Z0-9\*_.-]+\.` + query)
-		count := s.getSubdomainsFromSQL(ctx, query, results)
+		extractor := newExtractor(query)
+		count := s.getSubdomainsFromSQL(ctx, query, extractor, results)
 		if count > 0 {
 			return
 		}
-		_ = s.getSubdomainsFromHTTP(ctx, query, sess, results)
+		_ = s.getSubdomainsFromHTTP(ctx, query, extractor, sess, results)
 
 	}()
 
 	return results
 }
 
-func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, results chan source.Result) int {
+func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extractor *regexp.Regexp, results chan source.Result) int {
 	db, err := sql.Open("postgres", "host=crt.sh user=guest dbname=certwatch sslmode=disable binary_parameters=yes")
 	if err != nil {
 		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
@@ -98,11 +100,7 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, results
 		s.errors++
 		return 0
 	}
-	if err := rows.Err(); err != nil {
-		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-		s.errors++
-		return 0
-	}
+	defer rows.Close()
 
 	var count int
 	var data string
@@ -126,6 +124,10 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, results
 			}
 		}
 	}
+	if err := rows.Err(); err != nil {
+		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
+		s.errors++
+	}
 	return count
 }
 
@@ -134,7 +136,7 @@ type domainEntry struct {
 	NameValue string `json:"name_value"`
 }
 
-func (s *Source) getSubdomainsFromHTTP(ctx context.Context, query string, sess *session.Session, results chan source.Result) bool {
+func (s *Source) getSubdomainsFromHTTP(ctx context.Context, query string, extractor *regexp.Regexp, sess *session.Session, results chan source.Result) bool {
 	resp, err := sess.SimpleGet(ctx, fmt.Sprintf("https://crt.sh/?q=%%25.%s&output=json", query))
 	if err != nil {
 		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
@@ -158,9 +160,9 @@ func (s *Source) getSubdomainsFromHTTP(ctx context.Context, query string, sess *
 		for _, value := range strings.Split(domain.NameValue, "\n") {
 			for _, value := range extractor.FindAllString(value, -1) {
 				if value != "" {
-					results <- source.Result{Source: s.Name(), Type: source.Domain, Value: value}
+					results <- source.Result{Source: s.Name(), Type: source.Domain, Value: strings.ToLower(value)}
+					s.results++
 				}
-				s.results++
 			}
 		}
 	}
