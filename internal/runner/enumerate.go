@@ -70,12 +70,18 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 				}
 
 				domain := strings.ReplaceAll(strings.ToLower(result.Value), "*.", "")
-				if _, icann := publicsuffix.PublicSuffix(domain); !icann {
-					// private suffixes (github.io, vercel.app, ...) are shared
-					// platforms: keep the registrable name so distinct sites
-					// do not collapse into the bare suffix
-					if etldPlusOne, err := publicsuffix.EffectiveTLDPlusOne(domain); err == nil {
-						domain = etldPlusOne
+				if suffix, icann := publicsuffix.PublicSuffix(domain); !icann {
+					// private suffixes on the list (github.io, vercel.app, ...)
+					// are shared platforms: keep the registrable name so distinct
+					// sites do not collapse into the bare suffix. Suffixes not on
+					// the list fall back to the single-label default rule and are
+					// still deduplicated to the suffix.
+					if strings.Contains(suffix, ".") {
+						if etldPlusOne, err := publicsuffix.EffectiveTLDPlusOne(domain); err == nil {
+							domain = etldPlusOne
+						}
+					} else {
+						domain = suffix
 					}
 				}
 
