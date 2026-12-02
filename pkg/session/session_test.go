@@ -44,7 +44,7 @@ func TestFailedResponseKeepsBodyWithDebugLogging(t *testing.T) {
 	if resp == nil {
 		t.Fatal("expected the response to be returned together with the error")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	if string(body) != `{"error":"invalid key"}` {
 		t.Fatalf("response body was lost after debug logging, got %q", body)
