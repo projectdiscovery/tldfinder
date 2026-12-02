@@ -100,7 +100,7 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extract
 		s.errors++
 		return 0
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var count int
 	var data string
