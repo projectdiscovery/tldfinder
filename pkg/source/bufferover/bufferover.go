@@ -47,7 +47,7 @@ func (s *Source) Run(ctx context.Context, query string, sess *session.Session) <
 		resp, err := sess.Get(ctx, fmt.Sprintf("https://tls.bufferover.run/dns?q=.%s", query), "",
 			map[string]string{"x-api-key": randomApiKey})
 
-		if err != nil && resp == nil {
+		if err != nil {
 			results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
 			s.errors++
 			sess.DiscardHTTPResponse(resp)

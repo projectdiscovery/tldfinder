@@ -161,9 +161,12 @@ func (a *Agent) buildMultiRateLimiter(ctx context.Context, globalRateLimit int, 
 	var multiRateLimiter *ratelimit.MultiLimiter
 	var err error
 	for _, source := range a.sources {
-		var rl uint
-		if sourceRateLimit, ok := rateLimit.Custom.Get(strings.ToLower(source.Name())); ok {
-			rl = sourceRateLimitOrDefault(uint(globalRateLimit), sourceRateLimit)
+		// start from the global limit; a positive per-source override wins
+		rl := uint(globalRateLimit)
+		if rateLimit != nil {
+			if sourceRateLimit, ok := rateLimit.Custom.Get(strings.ToLower(source.Name())); ok {
+				rl = sourceRateLimitOrDefault(uint(globalRateLimit), sourceRateLimit)
+			}
 		}
 
 		if rl > 0 {
