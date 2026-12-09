@@ -302,6 +302,5 @@ func (options *Options) parseQuery(query string) string {
 
 var defaultRateLimits = []string{
 	"waybackarchive=15/m",
-	"whoisxmlapi=50/s",
 	"whoisxmlapi=30/s",
 }

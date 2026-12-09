@@ -72,7 +72,7 @@ FILTER:
 
 RATE-LIMIT:
    -rl, -rate-limit int      maximum number of http requests to send per second (global)
-   -rls, -rate-limits value  maximum number of http requests to send per second four providers in key=value format (-rls hackertarget=10/m) (default ["waybackarchive=15/m", "whoisxmlapi=50/s", "whoisxmlapi=30/s"])
+   -rls, -rate-limits value  maximum number of http requests to send per second four providers in key=value format (-rls hackertarget=10/m) (default ["waybackarchive=15/m", "whoisxmlapi=30/s"])
    -t int                    number of concurrent goroutines for resolving (-active only) (default 10)
 
 UPDATE:
