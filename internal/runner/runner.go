@@ -154,6 +154,12 @@ func (r *Runner) EnumerateMultipleQueriesWithCtx(ctx context.Context, reader io.
 			continue
 		}
 
+		// -d and stdin both arrive here, so a target gets the same
+		// treatment whichever way it was given.
+		if domain = r.options.parseQuery(domain); domain == "" {
+			continue
+		}
+
 		var file *os.File
 		// If the user has specified an output file, use that output file instead
 		// of creating a new output file for each domain. Else create a new file
