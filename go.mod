@@ -12,10 +12,10 @@ require (
 	github.com/pkg/errors v0.9.1
 	github.com/projectdiscovery/dnsx v1.3.1
 	github.com/projectdiscovery/fdmax v0.0.8
-	github.com/projectdiscovery/goflags v0.2.4
-	github.com/projectdiscovery/gologger v1.1.78
-	github.com/projectdiscovery/ratelimit v0.1.2
-	github.com/projectdiscovery/utils v0.11.17
+	github.com/projectdiscovery/goflags v0.2.5
+	github.com/projectdiscovery/gologger v1.1.79
+	github.com/projectdiscovery/ratelimit v0.1.3
+	github.com/projectdiscovery/utils v0.12.0
 	github.com/rs/xid v1.5.0
 	github.com/weppos/publicsuffix-go v0.50.4-0.20260918082853-3c3d7dc4a0cb
 	golang.org/x/exp v0.0.0-20260112195511-716be5621a96
@@ -45,7 +45,7 @@ require (
 	github.com/google/go-github/v92 v92.0.0 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
 	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510 // indirect
-	github.com/google/uuid v1.3.1 // indirect
+	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/logrusorgru/aurora/v4 v4.0.0 // indirect
@@ -64,7 +64,7 @@ require (
 	github.com/projectdiscovery/blackrock v0.0.4 // indirect
 	github.com/projectdiscovery/cdncheck v1.4.0 // indirect
 	github.com/projectdiscovery/machineid v0.0.0-20250715113114-c77eb3567582 // indirect
-	github.com/projectdiscovery/retryabledns v1.0.122 // indirect
+	github.com/projectdiscovery/retryabledns v1.1.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/saintfish/chardet v0.0.0-20230101081208-5e3ef4b5456d // indirect
 	github.com/shirou/gopsutil/v4 v4.26.3 // indirect
@@ -79,7 +79,7 @@ require (
 	github.com/zcalusic/sysinfo v1.0.2 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/oauth2 v0.27.0 // indirect
+	golang.org/x/oauth2 v0.30.0 // indirect
 	golang.org/x/sync v0.23.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
