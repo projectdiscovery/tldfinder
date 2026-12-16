@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,12 +20,17 @@ import (
 // fakeSource emits fixed results so enumeration can run without network.
 type fakeSource struct {
 	values []string
+	onRun  func()
 
 	mu      sync.Mutex
 	queries []string
 }
 
 func (s *fakeSource) Run(_ context.Context, query string, _ *session.Session) <-chan source.Result {
+	if s.onRun != nil {
+		s.onRun()
+	}
+
 	s.mu.Lock()
 	s.queries = append(s.queries, query)
 	s.mu.Unlock()
@@ -173,4 +180,108 @@ func queriesFor(t *testing.T, mode source.DiscoveryMode, input string, viaDomain
 	}
 
 	return fake.queries
+}
+
+// A target with path separators or dot segments must not move the output file
+// outside OutputDirectory.
+func TestEnumerateOutputStaysInsideOutputDirectory(t *testing.T) { //nolint:paralleltest // shared source registry
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{"parent traversal", "../../notes"},
+		{"dot dot", ".."},
+		{"dot", "."},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			agent.AllSources["fakesrc"] = new(fakeSource)
+			defer delete(agent.AllSources, "fakesrc")
+
+			root := t.TempDir()
+			outputDir := filepath.Join(root, "a", "out")
+			if err := os.MkdirAll(outputDir, 0o755); err != nil {
+				t.Fatalf("could not create output directory: %s", err)
+			}
+
+			options := &runner.Options{ //nolint:exhaustruct,exhaustruct_v5 // only the fields the enumeration reads
+				Sources:            []string{"fakesrc"},
+				DiscoveryMode:      source.DomainMode,
+				ProviderConfig:     t.TempDir() + "/provider-config.yaml",
+				Timeout:            10,
+				MaxEnumerationTime: 1,
+				RateLimit:          100,
+				Output:             io.Discard,
+				OutputDirectory:    outputDir,
+				NoColor:            true,
+			}
+
+			enumerator, err := runner.NewRunner(options)
+			if err != nil {
+				t.Fatalf("could not create runner: %s", err)
+			}
+
+			if err := enumerator.EnumerateMultipleQueries(strings.NewReader(tcase.input+"\n"), []io.Writer{io.Discard}); err != nil {
+				t.Fatalf("could not enumerate: %s", err)
+			}
+
+			escaped := filepath.Join(outputDir, tcase.input) + ".txt"
+			if _, err := os.Stat(escaped); !os.IsNotExist(err) {
+				t.Errorf("target %q wrote outside the output directory at %s", tcase.input, escaped)
+			}
+
+			entries, err := os.ReadDir(outputDir)
+			if err != nil {
+				t.Fatalf("could not read output directory: %s", err)
+			}
+			if len(entries) != 1 || entries[0].IsDir() {
+				t.Errorf("expected one output file inside %s, got %v", outputDir, entries)
+			}
+		})
+	}
+}
+
+// Cancelling the context during the first target must stop the remaining ones.
+func TestEnumerateMultipleQueriesStopsOnCancelledContext(t *testing.T) { //nolint:paralleltest // shared source registry
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	fake := &fakeSource{onRun: cancel}
+	agent.AllSources["fakesrc"] = fake
+	defer delete(agent.AllSources, "fakesrc")
+
+	outputDir := t.TempDir()
+	options := &runner.Options{ //nolint:exhaustruct,exhaustruct_v5 // only the fields the enumeration reads
+		Sources:            []string{"fakesrc"},
+		DiscoveryMode:      source.DomainMode,
+		ProviderConfig:     t.TempDir() + "/provider-config.yaml",
+		Timeout:            10,
+		MaxEnumerationTime: 1,
+		RateLimit:          100,
+		Output:             io.Discard,
+		OutputDirectory:    outputDir,
+		NoColor:            true,
+	}
+
+	enumerator, err := runner.NewRunner(options)
+	if err != nil {
+		t.Fatalf("could not create runner: %s", err)
+	}
+
+	if err := enumerator.EnumerateMultipleQueriesWithCtx(ctx, strings.NewReader("first.example\nsecond.example\n"), []io.Writer{io.Discard}); err != nil {
+		t.Fatalf("could not enumerate: %s", err)
+	}
+
+	if got := len(fake.queries); got != 1 {
+		t.Errorf("expected 1 query after cancellation, got %d (%q)", got, fake.queries)
+	}
+
+	entries, err := os.ReadDir(outputDir)
+	if err != nil {
+		t.Fatalf("could not read output directory: %s", err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("expected 1 output file after cancellation, got %d", len(entries))
+	}
 }

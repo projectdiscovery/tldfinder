@@ -148,6 +148,10 @@ func (r *Runner) EnumerateMultipleQueriesWithCtx(ctx context.Context, reader io.
 	scanner := bufio.NewScanner(reader)
 	ip, _ := regexp.Compile(`^([0-9\.]+$)`)
 	for scanner.Scan() {
+		if ctx.Err() != nil {
+			break
+		}
+
 		domain, err := utils.Sanitize(scanner.Text())
 		isIp := ip.MatchString(domain)
 		if errors.Is(err, utils.ErrEmptyInput) || (r.options.ExcludeIps && isIp) {
@@ -176,7 +180,13 @@ func (r *Runner) EnumerateMultipleQueriesWithCtx(ctx context.Context, reader io.
 
 			_ = file.Close()
 		} else if r.options.OutputDirectory != "" {
-			outputFile := path.Join(r.options.OutputDirectory, domain)
+			// Keep the output file inside OutputDirectory even when the
+			// target contains path separators or dot segments.
+			outputName := strings.NewReplacer("/", "_", "\\", "_").Replace(domain)
+			if outputName == "." || outputName == ".." {
+				outputName = strings.ReplaceAll(outputName, ".", "_")
+			}
+			outputFile := path.Join(r.options.OutputDirectory, outputName)
 			if r.options.JSON {
 				outputFile += ".json"
 			} else {
