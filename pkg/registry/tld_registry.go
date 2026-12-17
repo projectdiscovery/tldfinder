@@ -21,7 +21,7 @@ var (
 func processTLDData(data string) []string {
 	lines := strings.Split(data, "\n")
 	for i, line := range lines {
-		lines[i], _ = utils.Sanitize(line)
+		lines[i], _ = utils.Sanitize(strings.TrimSuffix(line, "\r"))
 	}
 	return lines
 }

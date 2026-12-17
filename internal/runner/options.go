@@ -16,7 +16,6 @@ import (
 	"github.com/projectdiscovery/tldfinder/pkg/registry"
 	"github.com/projectdiscovery/tldfinder/pkg/resolve"
 	"github.com/projectdiscovery/tldfinder/pkg/source"
-	"github.com/projectdiscovery/tldfinder/pkg/utils"
 	fileutil "github.com/projectdiscovery/utils/file"
 	folderutil "github.com/projectdiscovery/utils/folder"
 	logutil "github.com/projectdiscovery/utils/log"
@@ -216,8 +215,6 @@ func ParseOptions() *Options {
 		registry.PrivateTLDs = options.PrivateTLDList
 	}
 
-	options.preProcessOptions()
-
 	// Validate the options passed by the user and if any
 	// invalid options have been used, exit.
 	err = options.validateOptions()
@@ -267,13 +264,6 @@ func listSources(options *Options) {
 			message = "%s *\n"
 		}
 		gologger.Silent().Msgf(message, sourceName)
-	}
-}
-
-func (options *Options) preProcessOptions() {
-	for i, query := range options.Domain {
-		query, _ = utils.Sanitize(query)
-		options.Domain[i] = options.parseQuery(query)
 	}
 }
 
