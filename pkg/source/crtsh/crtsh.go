@@ -13,6 +13,7 @@ import (
 	jsoniter "github.com/json-iterator/go"
 	_ "github.com/lib/pq"
 
+	"github.com/projectdiscovery/gologger"
 	"github.com/projectdiscovery/tldfinder/pkg/session"
 	"github.com/projectdiscovery/tldfinder/pkg/source"
 	contextutil "github.com/projectdiscovery/utils/context"
@@ -40,9 +41,16 @@ func (s *Source) Run(ctx context.Context, query string, sess *session.Session) <
 		}(time.Now())
 
 		extractor := newExtractor(query)
-		count := s.getSubdomainsFromSQL(ctx, query, extractor, results)
-		if count > 0 {
-			return
+		// The SQL endpoint is a direct TCP connection to crt.sh:5432 that no proxy
+		// can carry. When the user asked for a proxy, the route out is theirs, so
+		// this source uses its HTTPS endpoint - which goes through the session's
+		// transport - instead of dialling around it.
+		if usesSQLEndpoint(sess) {
+			if count := s.getSubdomainsFromSQL(ctx, query, extractor, results); count > 0 {
+				return
+			}
+		} else {
+			gologger.Debug().Label(s.Name()).Msg("using the HTTPS endpoint because a proxy is configured")
 		}
 		_ = s.getSubdomainsFromHTTP(ctx, query, extractor, sess, results)
 
@@ -51,8 +59,35 @@ func (s *Source) Run(ctx context.Context, query string, sess *session.Session) <
 	return results
 }
 
+// usesSQLEndpoint reports whether the direct SQL connection may be used. A proxy
+// the user asked for rules it out: no proxy carries that connection, so the source
+// uses the HTTPS endpoint that does go through it.
+func usesSQLEndpoint(sess *session.Session) bool {
+	return !sess.HasProxy()
+}
+
+// openDatabase is a seam for tests: the SQL endpoint is a direct connection that
+// no test should open.
+var openDatabase = func(dsn string) (*sql.DB, error) {
+	return sql.Open("postgres", dsn)
+}
+
+// defaultConnectTimeout bounds the TCP connect to the SQL endpoint. Without it a
+// filtered port stalls the run until the enumeration deadline, because the
+// driver waits on a dial that nothing answers.
+const defaultConnectTimeout = 10
+
+// postgresDSN is the crt.sh SQL endpoint, with a connect timeout so an
+// unreachable host fails instead of hanging.
+func postgresDSN(connectTimeoutSeconds int) string {
+	if connectTimeoutSeconds <= 0 {
+		connectTimeoutSeconds = defaultConnectTimeout
+	}
+	return fmt.Sprintf("host=crt.sh user=guest dbname=certwatch sslmode=disable binary_parameters=yes connect_timeout=%d", connectTimeoutSeconds)
+}
+
 func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extractor *regexp.Regexp, results chan source.Result) int {
-	db, err := sql.Open("postgres", "host=crt.sh user=guest dbname=certwatch sslmode=disable binary_parameters=yes")
+	db, err := openDatabase(postgresDSN(defaultConnectTimeout))
 	if err != nil {
 		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
 		s.errors++

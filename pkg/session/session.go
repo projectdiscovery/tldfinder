@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/corpix/uarand"
@@ -26,6 +27,12 @@ type Session struct {
 	// Client is the current http client
 	Client           *http.Client
 	MultiRateLimiter *ratelimit.MultiLimiter
+	// Proxy is the proxy the user asked for, empty when there is none. A source
+	// that opens its own connection instead of using Client has to honour it:
+	// the route out is the user's decision, not the source's.
+	Proxy string
+	// Timeout is the per-request timeout the user asked for, in seconds.
+	Timeout int
 }
 
 // BasicAuth request's Authorization header
@@ -39,6 +46,11 @@ type CtxArg string
 const (
 	CtxSourceArg CtxArg = "source"
 )
+
+// HasProxy reports whether the user asked for a proxy.
+func (s *Session) HasProxy() bool {
+	return s != nil && strings.TrimSpace(s.Proxy) != ""
+}
 
 // NewSession creates a new session object for a domain
 func NewSession(query string, proxy string, multiRateLimiter *ratelimit.MultiLimiter, timeout int) (*Session, error) {
@@ -69,7 +81,7 @@ func NewSession(query string, proxy string, multiRateLimiter *ratelimit.MultiLim
 		Timeout:   time.Duration(timeout) * time.Second,
 	}
 
-	session := &Session{Client: client}
+	session := &Session{Client: client, Proxy: proxy, Timeout: timeout}
 
 	// Initiate rate limit instance
 	session.MultiRateLimiter = multiRateLimiter
