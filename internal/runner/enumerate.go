@@ -66,7 +66,8 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 				gologger.Warning().Msgf("Could not run source %s: %s\n", result.Source, result.Error)
 			case source.Domain:
 				// Validate the domain found and remove wildcards from
-				if r.options.DiscoveryMode == source.DNSMode && !strings.HasSuffix(result.Value, "."+query) {
+				// Sources may return names in any case, so compare without case.
+				if r.options.DiscoveryMode == source.DNSMode && !strings.HasSuffix(strings.ToLower(result.Value), "."+strings.ToLower(query)) {
 					continue
 				}
 
