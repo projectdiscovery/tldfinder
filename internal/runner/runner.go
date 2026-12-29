@@ -146,6 +146,13 @@ func (r *Runner) EnumerateMultipleQueries(reader io.Reader, writers []io.Writer)
 // We keep enumerating domains for a given query until we reach an error
 func (r *Runner) EnumerateMultipleQueriesWithCtx(ctx context.Context, reader io.Reader, writers []io.Writer) error {
 	scanner := bufio.NewScanner(reader)
+	// A target list holds one target per line. The default 64 KiB token limit
+	// ended the read at the first longer line - a JSON file passed by mistake, a
+	// corrupted export - and every target after it was never enumerated while the
+	// run exited successfully, so the output looked complete. Read up to a size
+	// no target needs, and report a read failure rather than returning the part
+	// of the list that happened to fit.
+	scanner.Buffer(make([]byte, 0, 64*1024), maxTargetLineBytes)
 	ip, _ := regexp.Compile(`^([0-9\.]+$)`)
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -210,5 +217,13 @@ func (r *Runner) EnumerateMultipleQueriesWithCtx(ctx context.Context, reader io.
 			return err
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		return errors.Wrap(err, "could not read the target list")
+	}
 	return nil
 }
+
+// maxTargetLineBytes bounds one line of a target list. A domain or URL is orders
+// of magnitude smaller; the limit exists so a wrong file fails loudly instead of
+// being read as a target.
+const maxTargetLineBytes = 1 << 20
