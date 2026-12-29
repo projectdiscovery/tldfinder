@@ -24,6 +24,9 @@ func TestNormalizeDiscoveredDomain(t *testing.T) {
 		// unchanged, so the comparison has to see the same TLD the suffix does.
 		{"jobs.intel", "intel.", "jobs.intel"},
 		{"jobs.intel", ".intel", "jobs.intel"},
+		// TLD mode: the query is a label and the name is <label>.<unlisted tld>.
+		{"example.bentley", "example", "example.bentley"},
+		{"foo.example.bentley", "example", "bentley"},
 	} {
 		if got := normalizeDiscoveredDomain(tc.in, tc.query); got != tc.want {
 			t.Errorf("normalizeDiscoveredDomain(%q, %q) = %q, want %q", tc.in, tc.query, got, tc.want)

@@ -19,7 +19,6 @@ import (
 
 const maxNumCount = 2
 
-// EnumerateSingleQuery wraps EnumerateSingleQuerynWithCtx with an empty context
 // normalizeDiscoveredDomain reduces a name a source returned to the name worth
 // reporting.
 //
@@ -27,9 +26,10 @@ const maxNumCount = 2
 // shared platform, so the registrable name is kept and two sites under it do not
 // collapse into the bare suffix. A suffix the list does not know - it lags newly
 // delegated TLDs, and 21 of the private TLDs this tool accepts are missing from
-// it - has no registrable boundary, so the discovered name is kept as it is.
-// Collapsing it to the single-label suffix replaced every discovered name under
-// such a TLD with the TLD itself, which is the query, not a result.
+// it - has no registrable boundary. Names under such a suffix are kept only when
+// they sit under the queried TLD (DNS mode) or are the queried label directly
+// under it (TLD mode, for example example.bentley). Any other name under an
+// unlisted suffix still collapses to the suffix.
 func normalizeDiscoveredDomain(value, query string) string {
 	domain := strings.ReplaceAll(strings.ToLower(value), "*.", "")
 	suffix, icann := publicsuffix.PublicSuffix(domain)
@@ -48,12 +48,18 @@ func normalizeDiscoveredDomain(value, query string) string {
 	// queried TLD is a result: the tool accepts TLDs the list does not resolve
 	// (21 of its 199 private TLDs are missing), so collapsing replaced every
 	// discovered name with the TLD itself, which is the query.
-	if queried := strings.Trim(strings.ToLower(query), "."); domain != suffix && strings.EqualFold(suffix, queried) {
+	queried := strings.Trim(strings.ToLower(query), ".")
+	if domain != suffix && strings.EqualFold(suffix, queried) {
+		return domain
+	}
+	// TLD mode queries a label and the source returns <label>.<tld>.
+	if queried != "" && domain == queried+"."+suffix {
 		return domain
 	}
 	return suffix
 }
 
+// EnumerateSingleQuery wraps EnumerateSingleQuerynWithCtx with an empty context
 func (r *Runner) EnumerateSingleQuery(query string, writers []io.Writer) error {
 	return r.EnumerateSingleQueryWithCtx(context.Background(), query, writers)
 }
