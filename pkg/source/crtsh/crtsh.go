@@ -46,12 +46,23 @@ func (s *Source) Run(ctx context.Context, query string, sess *session.Session) <
 		// this source uses its HTTPS endpoint - which goes through the session's
 		// transport - instead of dialling around it.
 		if usesSQLEndpoint(sess) {
-			if count := s.getSubdomainsFromSQL(ctx, query, extractor, results); count > 0 {
+			count, sqlErr := s.getSubdomainsFromSQL(ctx, query, extractor, results)
+			if count > 0 {
 				return
 			}
-		} else {
-			gologger.Debug().Label(s.Name()).Msg("using the HTTPS endpoint because a proxy is configured")
+			// A failed SQL attempt does not end the query: the HTTPS endpoint may
+			// still answer it. The failure is held back until the fallback's
+			// outcome is known, because a query the fallback answered - even with
+			// an empty answer - is not a source failure, and reporting it as one
+			// failed a valid empty result.
+			httpOK := s.getSubdomainsFromHTTP(ctx, query, extractor, sess, results)
+			if !httpOK && sqlErr != nil {
+				results <- source.Result{Source: s.Name(), Type: source.Error, Error: sqlErr}
+				s.errors++
+			}
+			return
 		}
+		gologger.Debug().Label(s.Name()).Msg("using the HTTPS endpoint because a proxy is configured")
 		_ = s.getSubdomainsFromHTTP(ctx, query, extractor, sess, results)
 
 	}()
@@ -86,12 +97,13 @@ func postgresDSN(connectTimeoutSeconds int) string {
 	return fmt.Sprintf("host=crt.sh user=guest dbname=certwatch sslmode=disable binary_parameters=yes connect_timeout=%d", connectTimeoutSeconds)
 }
 
-func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extractor *regexp.Regexp, results chan source.Result) int {
+// getSubdomainsFromSQL returns the rows it read and the failure that stopped it.
+// The error is returned rather than reported: the caller decides whether it was
+// recovered by the HTTPS fallback.
+func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extractor *regexp.Regexp, results chan source.Result) (int, error) {
 	db, err := openDatabase(postgresDSN(defaultConnectTimeout))
 	if err != nil {
-		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-		s.errors++
-		return 0
+		return 0, err
 	}
 
 	defer func() { _ = db.Close() }()
@@ -131,9 +143,7 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extract
 				ORDER BY le.ENTRY_TIMESTAMP DESC NULLS LAST;`, limitClause)
 	rows, err := db.QueryContext(ctx, sqlQuery, query)
 	if err != nil {
-		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-		s.errors++
-		return 0
+		return 0, err
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -144,9 +154,7 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extract
 
 		err := rows.Scan(&data)
 		if err != nil {
-			results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-			s.errors++
-			return count
+			return count, err
 		}
 
 		count++
@@ -160,10 +168,9 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extract
 		}
 	}
 	if err := rows.Err(); err != nil {
-		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-		s.errors++
+		return count, err
 	}
-	return count
+	return count, nil
 }
 
 type domainEntry struct {

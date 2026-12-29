@@ -10,7 +10,7 @@ import (
 // stay reachable.
 func TestNoResultsErrorReportsFailedSources(t *testing.T) {
 	cause := errors.New("connection refused")
-	err := noResultsError("google", 0, []error{cause})
+	err := noResultsError("google", 0, map[string][]error{"shodan": {cause}})
 	if err == nil {
 		t.Fatal("a query that found nothing while a source failed is not an error")
 	}
@@ -29,7 +29,7 @@ func TestNoResultsErrorKeepsAnEmptyAnswerSuccessful(t *testing.T) {
 // Domains found while another source failed is still a successful query: the
 // failure is logged per source.
 func TestNoResultsErrorKeepsAPartialAnswerSuccessful(t *testing.T) {
-	if err := noResultsError("google", 3, []error{errors.New("timeout")}); err != nil {
+	if err := noResultsError("google", 3, map[string][]error{"shodan": {errors.New("timeout")}}); err != nil {
 		t.Fatalf("a query that found domains was reported as an error: %v", err)
 	}
 }
