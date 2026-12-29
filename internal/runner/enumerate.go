@@ -20,6 +20,40 @@ import (
 const maxNumCount = 2
 
 // EnumerateSingleQuery wraps EnumerateSingleQuerynWithCtx with an empty context
+// normalizeDiscoveredDomain reduces a name a source returned to the name worth
+// reporting.
+//
+// A private suffix the public suffix list knows (github.io, vercel.app, ...) is a
+// shared platform, so the registrable name is kept and two sites under it do not
+// collapse into the bare suffix. A suffix the list does not know - it lags newly
+// delegated TLDs, and 21 of the private TLDs this tool accepts are missing from
+// it - has no registrable boundary, so the discovered name is kept as it is.
+// Collapsing it to the single-label suffix replaced every discovered name under
+// such a TLD with the TLD itself, which is the query, not a result.
+func normalizeDiscoveredDomain(value, query string) string {
+	domain := strings.ReplaceAll(strings.ToLower(value), "*.", "")
+	suffix, icann := publicsuffix.PublicSuffix(domain)
+	if icann {
+		return domain
+	}
+	if strings.Contains(suffix, ".") {
+		if etldPlusOne, err := publicsuffix.EffectiveTLDPlusOne(domain); err == nil {
+			return etldPlusOne
+		}
+		return domain
+	}
+	// A suffix the list does not know has no registrable boundary, and the
+	// single-label rule collapses the name to that suffix. That is right for a
+	// name under some other unlisted suffix, but a name directly under the
+	// queried TLD is a result: the tool accepts TLDs the list does not resolve
+	// (21 of its 199 private TLDs are missing), so collapsing replaced every
+	// discovered name with the TLD itself, which is the query.
+	if queried := strings.Trim(strings.ToLower(query), "."); domain != suffix && strings.EqualFold(suffix, queried) {
+		return domain
+	}
+	return suffix
+}
+
 func (r *Runner) EnumerateSingleQuery(query string, writers []io.Writer) error {
 	return r.EnumerateSingleQueryWithCtx(context.Background(), query, writers)
 }
@@ -71,21 +105,7 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 					continue
 				}
 
-				domain := strings.ReplaceAll(strings.ToLower(result.Value), "*.", "")
-				if suffix, icann := publicsuffix.PublicSuffix(domain); !icann {
-					// private suffixes on the list (github.io, vercel.app, ...)
-					// are shared platforms: keep the registrable name so distinct
-					// sites do not collapse into the bare suffix. Suffixes not on
-					// the list fall back to the single-label default rule and are
-					// still deduplicated to the suffix.
-					if strings.Contains(suffix, ".") {
-						if etldPlusOne, err := publicsuffix.EffectiveTLDPlusOne(domain); err == nil {
-							domain = etldPlusOne
-						}
-					} else {
-						domain = suffix
-					}
-				}
+				domain := normalizeDiscoveredDomain(result.Value, query)
 
 				if matchDomain := r.filterAndMatchDomain(domain); matchDomain {
 					if _, ok := uniqueMap[domain]; !ok {
