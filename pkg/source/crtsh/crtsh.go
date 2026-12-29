@@ -13,6 +13,7 @@ import (
 	jsoniter "github.com/json-iterator/go"
 	_ "github.com/lib/pq"
 
+	"github.com/projectdiscovery/gologger"
 	"github.com/projectdiscovery/tldfinder/pkg/session"
 	"github.com/projectdiscovery/tldfinder/pkg/source"
 	contextutil "github.com/projectdiscovery/utils/context"
@@ -40,10 +41,28 @@ func (s *Source) Run(ctx context.Context, query string, sess *session.Session) <
 		}(time.Now())
 
 		extractor := newExtractor(query)
-		count := s.getSubdomainsFromSQL(ctx, query, extractor, results)
-		if count > 0 {
+		// The SQL endpoint is a direct TCP connection to crt.sh:5432 that no proxy
+		// can carry. When the user asked for a proxy, the route out is theirs, so
+		// this source uses its HTTPS endpoint - which goes through the session's
+		// transport - instead of dialling around it.
+		if usesSQLEndpoint(sess) {
+			count, sqlErr := s.getSubdomainsFromSQL(ctx, query, extractor, results)
+			if count > 0 {
+				return
+			}
+			// A failed SQL attempt does not end the query: the HTTPS endpoint may
+			// still answer it. The failure is held back until the fallback's
+			// outcome is known, because a query the fallback answered - even with
+			// an empty answer - is not a source failure, and reporting it as one
+			// failed a valid empty result.
+			httpOK := s.getSubdomainsFromHTTP(ctx, query, extractor, sess, results)
+			if !httpOK && sqlErr != nil {
+				results <- source.Result{Source: s.Name(), Type: source.Error, Error: sqlErr}
+				s.errors++
+			}
 			return
 		}
+		gologger.Debug().Label(s.Name()).Msg("using the HTTPS endpoint because a proxy is configured")
 		_ = s.getSubdomainsFromHTTP(ctx, query, extractor, sess, results)
 
 	}()
@@ -51,12 +70,40 @@ func (s *Source) Run(ctx context.Context, query string, sess *session.Session) <
 	return results
 }
 
-func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extractor *regexp.Regexp, results chan source.Result) int {
-	db, err := sql.Open("postgres", "host=crt.sh user=guest dbname=certwatch sslmode=disable binary_parameters=yes")
+// usesSQLEndpoint reports whether the direct SQL connection may be used. A proxy
+// the user asked for rules it out: no proxy carries that connection, so the source
+// uses the HTTPS endpoint that does go through it.
+func usesSQLEndpoint(sess *session.Session) bool {
+	return !sess.HasProxy()
+}
+
+// openDatabase is a seam for tests: the SQL endpoint is a direct connection that
+// no test should open.
+var openDatabase = func(dsn string) (*sql.DB, error) {
+	return sql.Open("postgres", dsn)
+}
+
+// defaultConnectTimeout bounds the TCP connect to the SQL endpoint. Without it a
+// filtered port stalls the run until the enumeration deadline, because the
+// driver waits on a dial that nothing answers.
+const defaultConnectTimeout = 10
+
+// postgresDSN is the crt.sh SQL endpoint, with a connect timeout so an
+// unreachable host fails instead of hanging.
+func postgresDSN(connectTimeoutSeconds int) string {
+	if connectTimeoutSeconds <= 0 {
+		connectTimeoutSeconds = defaultConnectTimeout
+	}
+	return fmt.Sprintf("host=crt.sh user=guest dbname=certwatch sslmode=disable binary_parameters=yes connect_timeout=%d", connectTimeoutSeconds)
+}
+
+// getSubdomainsFromSQL returns the rows it read and the failure that stopped it.
+// The error is returned rather than reported: the caller decides whether it was
+// recovered by the HTTPS fallback.
+func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extractor *regexp.Regexp, results chan source.Result) (int, error) {
+	db, err := openDatabase(postgresDSN(defaultConnectTimeout))
 	if err != nil {
-		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-		s.errors++
-		return 0
+		return 0, err
 	}
 
 	defer func() { _ = db.Close() }()
@@ -96,9 +143,7 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extract
 				ORDER BY le.ENTRY_TIMESTAMP DESC NULLS LAST;`, limitClause)
 	rows, err := db.QueryContext(ctx, sqlQuery, query)
 	if err != nil {
-		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-		s.errors++
-		return 0
+		return 0, err
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -109,9 +154,7 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extract
 
 		err := rows.Scan(&data)
 		if err != nil {
-			results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-			s.errors++
-			return count
+			return count, err
 		}
 
 		count++
@@ -125,10 +168,9 @@ func (s *Source) getSubdomainsFromSQL(ctx context.Context, query string, extract
 		}
 	}
 	if err := rows.Err(); err != nil {
-		results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
-		s.errors++
+		return count, err
 	}
-	return count
+	return count, nil
 }
 
 type domainEntry struct {

@@ -3,6 +3,8 @@ package runner
 import (
 	"bufio"
 	"context"
+	stderrors "errors"
+	"fmt"
 	"io"
 	"math"
 	"net"
@@ -146,6 +148,8 @@ func (r *Runner) EnumerateMultipleQueries(reader io.Reader, writers []io.Writer)
 // We keep enumerating domains for a given query until we reach an error
 func (r *Runner) EnumerateMultipleQueriesWithCtx(ctx context.Context, reader io.Reader, writers []io.Writer) error {
 	scanner := bufio.NewScanner(reader)
+	var queryErrs []error
+	var targets int
 	ip, _ := regexp.Compile(`^([0-9\.]+$)`)
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -163,6 +167,8 @@ func (r *Runner) EnumerateMultipleQueriesWithCtx(ctx context.Context, reader io.
 		if domain = r.options.parseQuery(domain); domain == "" {
 			continue
 		}
+
+		targets++
 
 		var file *os.File
 		// If the user has specified an output file, use that output file instead
@@ -207,8 +213,16 @@ func (r *Runner) EnumerateMultipleQueriesWithCtx(ctx context.Context, reader io.
 			err = r.EnumerateSingleQueryWithCtx(ctx, domain, writers)
 		}
 		if err != nil {
-			return err
+			// One target's sources failing does not cancel the rest of the list:
+			// the errors are collected and reported together at the end, so the
+			// run still exits non-zero for them without dropping the targets that
+			// come after. Failures that stop enumeration itself - an output file
+			// that cannot be created - still return above, where they happen.
+			queryErrs = append(queryErrs, fmt.Errorf("%s: %w", domain, err))
 		}
+	}
+	if len(queryErrs) > 0 {
+		return fmt.Errorf("%d of %d target(s) failed: %w", len(queryErrs), targets, stderrors.Join(queryErrs...))
 	}
 	return nil
 }

@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -58,12 +60,18 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 	uniqueMap := make(map[string]resolve.HostEntry)
 	// Create a map to track sources for each host
 	sourceMap := make(map[string]map[string]struct{})
+	// Sources that failed, so a query that found nothing because of them can say
+	// so instead of reporting an empty answer. Keyed by source: one source can
+	// fail more than once (crt.sh tries SQL, then HTTPS), and a count of error
+	// events would name two sources where one ran.
+	var sourceErrs = make(map[string][]error)
 	// Process the results in a separate goroutine
 	go func() {
 		for result := range results {
 			switch result.Type {
 			case source.Error:
 				gologger.Warning().Msgf("Could not run source %s: %s\n", result.Source, result.Error)
+				sourceErrs[result.Source] = append(sourceErrs[result.Source], result.Error)
 			case source.Domain:
 				// Validate the domain found and remove wildcards from
 				// Sources may return names in any case, so compare without case.
@@ -188,12 +196,32 @@ func (r *Runner) EnumerateSingleQueryWithCtx(ctx context.Context, query string, 
 	}
 	gologger.Info().Msgf("Found %d domains for %s in %s\n", numberOfDomains, query, duration)
 
+	if err := noResultsError(query, numberOfDomains, sourceErrs); err != nil {
+		return err
+	}
+
 	if r.options.Statistics {
 		gologger.Info().Msgf("Printing source statistics for %s", query)
 		printStatistics(r.agent.GetStatistics())
 	}
 
 	return nil
+}
+
+// noResultsError reports a query that produced nothing while sources failed. A
+// query that found nothing with every source answering is an empty answer, not a
+// failure, and stays a success.
+func noResultsError(query string, domains int, sourceErrs map[string][]error) error {
+	if domains > 0 || len(sourceErrs) == 0 {
+		return nil
+	}
+	joined := make([]error, 0, len(sourceErrs))
+	for source, errs := range sourceErrs {
+		for _, err := range errs {
+			joined = append(joined, fmt.Errorf("%s: %w", source, err))
+		}
+	}
+	return fmt.Errorf("no results for %s: %d source(s) failed: %w", query, len(sourceErrs), errors.Join(joined...))
 }
 
 func (r *Runner) filterAndMatchDomain(domain string) bool {
