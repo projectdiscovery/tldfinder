@@ -63,6 +63,16 @@ func (s *Source) Run(ctx context.Context, query string, sess *session.Session) <
 			// 	s.results++
 			// }
 		}
+
+		// A read that fails mid-stream ends the loop above with no error of its
+		// own: the source reported success with the part of the index it had read,
+		// and the domains past the failure were simply missing. Reported once,
+		// after the scanner has delivered every line it buffered, so a partial
+		// read still yields its results.
+		if err := scanner.Err(); err != nil {
+			results <- source.Result{Source: s.Name(), Type: source.Error, Error: err}
+			s.errors++
+		}
 	}()
 
 	return results
