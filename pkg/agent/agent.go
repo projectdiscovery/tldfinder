@@ -90,6 +90,9 @@ func ContainsAny[T comparable](s1, s2 []T) bool {
 
 type CustomRateLimit struct {
 	Custom mapsutil.SyncLockMap[string, uint]
+	// Durations holds the window of each per-source limit in Custom.
+	// A missing or zero duration means one second.
+	Durations mapsutil.SyncLockMap[string, time.Duration]
 }
 
 type EnumerationOptions struct {
@@ -163,14 +166,22 @@ func (a *Agent) buildMultiRateLimiter(ctx context.Context, globalRateLimit int, 
 	for _, source := range a.sources {
 		// start from the global limit; a positive per-source override wins
 		rl := uint(globalRateLimit)
+		duration := time.Second
 		if rateLimit != nil {
-			if sourceRateLimit, ok := rateLimit.Custom.Get(strings.ToLower(source.Name())); ok {
+			name := strings.ToLower(source.Name())
+			if sourceRateLimit, ok := rateLimit.Custom.Get(name); ok {
 				rl = sourceRateLimitOrDefault(uint(globalRateLimit), sourceRateLimit)
+				// the per-source duration only applies with the per-source count
+				if sourceRateLimit > 0 {
+					if d, ok := rateLimit.Durations.Get(name); ok && d > 0 {
+						duration = d
+					}
+				}
 			}
 		}
 
 		if rl > 0 {
-			multiRateLimiter, err = addRateLimiter(ctx, multiRateLimiter, source.Name(), rl, time.Second)
+			multiRateLimiter, err = addRateLimiter(ctx, multiRateLimiter, source.Name(), rl, duration)
 		} else {
 			multiRateLimiter, err = addRateLimiter(ctx, multiRateLimiter, source.Name(), math.MaxUint32, time.Millisecond)
 		}
