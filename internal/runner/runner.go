@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pkg/errors"
 
@@ -64,11 +65,15 @@ func NewRunner(options *Options) (*Runner, error) {
 		Custom: mapsutil.SyncLockMap[string, uint]{
 			Map: make(map[string]uint),
 		},
+		Durations: mapsutil.SyncLockMap[string, time.Duration]{
+			Map: make(map[string]time.Duration),
+		},
 	}
 
 	for source, sourceRateLimit := range options.RateLimits.AsMap() {
 		if sourceRateLimit.MaxCount > 0 && sourceRateLimit.MaxCount <= math.MaxUint {
 			_ = runner.rateLimit.Custom.Set(source, sourceRateLimit.MaxCount)
+			_ = runner.rateLimit.Durations.Set(source, sourceRateLimit.Duration)
 		}
 	}
 
